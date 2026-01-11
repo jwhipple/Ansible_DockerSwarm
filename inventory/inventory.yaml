@@ -1,0 +1,16 @@
+all:
+  children:
+    managers:
+      hosts:
+        manager1:
+          ansible_host: "{{ manager1_ip }}"
+        manager2:
+          ansible_host: "{{ manager2_ip }}"
+        manager3:
+          ansible_host: "{{ manager3_ip }}"
+    workers:
+      hosts:
+        worker1:
+          ansible_host: "{{ worker1_ip }}"
+        worker2:
+          ansible_host: "{{ worker2_ip }}"

@@ -1,0 +1,55 @@
+---
+- name: Set network interface MTU to {{ network_mtu }} (NetApp network optimization)
+  ansible.builtin.command:
+    cmd: ip link set dev {{ network_interface }} mtu {{ network_mtu }}
+  register: mtu_result
+  changed_when: mtu_result.rc == 0
+  failed_when: mtu_result.rc != 0
+  when: nfs_server == "10.10.10.5"
+
+- name: Verify MTU setting
+  ansible.builtin.command:
+    cmd: ip link show {{ network_interface }}
+  register: interface_info
+  changed_when: false
+  when: nfs_server == "10.10.10.5"
+
+- name: Display current MTU setting for NetApp network
+  ansible.builtin.debug:
+    msg: "Interface {{ network_interface }} MTU set to {{ network_mtu }} for NetApp network optimization"
+  when: nfs_server == "10.10.10.5"
+
+- name: Skip MTU configuration for non-NetApp networks
+  ansible.builtin.debug:
+    msg: "Skipping MTU configuration - not using NetApp network ({{ nfs_server }})"
+  when: nfs_server != "10.10.10.5"
+
+# --- macvlan for nginx proxy ---
+# Auto-detect network interface for macvlan parent on each node
+- name: Set macvlan parent interface from default route
+  ansible.builtin.set_fact:
+    macvlan_parent_iface: "{{ ansible_default_ipv4.interface }}"
+  when: nginx_proxy_ip is defined
+
+- name: Display detected macvlan parent interface
+  ansible.builtin.debug:
+    msg: "Using network interface {{ macvlan_parent_iface }} for macvlan on {{ inventory_hostname }}"
+  when: nginx_proxy_ip is defined
+
+# Config-only network must exist on ALL nodes for swarm-scoped macvlan to work
+- name: Ensure config-only network for macvlan parent exists ({{ nginx_proxy_config_net }})
+  ansible.builtin.command:
+    cmd: >-
+      docker network create -d null --config-only
+      --subnet={{ nginx_proxy_subnet }}
+      --gateway={{ nginx_proxy_gateway }}
+      --ip-range={{ nginx_proxy_ip }}/32
+      -o parent={{ macvlan_parent_iface }}
+      {{ nginx_proxy_config_net }}
+  register: cfg_net_create
+  changed_when: cfg_net_create.rc == 0 and 'already exists' not in cfg_net_create.stderr|default('')
+  failed_when: cfg_net_create.rc != 0 and 'already exists' not in cfg_net_create.stderr|default('')
+  when: nginx_proxy_ip is defined
+
+# Note: Swarm-scoped macvlan network is created in nginx_proxy_manager role
+# after swarm is initialized

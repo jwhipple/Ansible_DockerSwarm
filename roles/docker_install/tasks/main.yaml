@@ -1,0 +1,79 @@
+---
+- name: Clean DNF cache
+  ansible.builtin.command:
+    cmd: dnf clean all
+  changed_when: false
+
+- name: Update package base (Step 1)
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+    update_cache: true
+
+- name: Install required packages for Docker repository setup
+  ansible.builtin.dnf:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - dnf-plugins-core
+    - dnf-utils
+    - curl
+    - ca-certificates
+
+- name: Add Docker CE repository for Rocky Linux (Step 2)
+  ansible.builtin.command:
+    cmd: dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+  args:
+    creates: /etc/yum.repos.d/docker-ce.repo
+
+- name: Install Docker CE and components (Step 3)
+  ansible.builtin.dnf:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true
+  register: docker_install_result
+  retries: 3
+  delay: 90
+  until: docker_install_result is succeeded
+
+- name: Configure Docker daemon options (Step 4)
+  ansible.builtin.template:
+    src: "templates/docker_daemon.json.j2"
+    dest: "/etc/docker/daemon.json"
+    owner: 'root'
+    group: 'root'
+    mode: '0644'
+  notify: Restart Docker
+
+- name: Flush handlers to apply daemon config before starting service
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Docker service (Step 5)
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for Docker socket to be available
+  ansible.builtin.wait_for:
+    path: /var/run/docker.sock
+    state: present
+    timeout: 30
+
+- name: Verify Docker installation (Step 6)
+  ansible.builtin.command:
+    cmd: docker run --rm hello-world
+  register: docker_test
+  changed_when: false
+  retries: 3
+  delay: 5
+  until: docker_test.rc == 0
+
+- name: Add users to docker group for non-root access
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ docker_users | default([]) }}"
+  when: docker_users is defined and docker_users | length > 0

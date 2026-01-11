@@ -1,0 +1,4 @@
+---
+# Portainer role defaults
+# Environment-specific settings are in env.yaml
+portainer_data: "{{ mount_point }}/portainer_data"

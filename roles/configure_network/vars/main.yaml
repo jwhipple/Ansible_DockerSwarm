@@ -1,0 +1,17 @@
+---
+# Network configuration variables are defined in inventory/group_vars/all.yaml
+# This ensures consistent network settings across all hosts:
+#
+# network_mtu: 1500
+# network_interface: "ens3"
+#
+# MTU Configuration:
+# - Only applied when using NetApp NFS server (10.103.4.100)
+# - Conditional based on nfs_server variable
+# - 1500: Standard Ethernet MTU for NetApp network optimization
+#
+# NetApp Network Optimization:
+# - MTU 1500 ensures compatibility with NetApp storage
+# - Improves NFS performance and reduces packet fragmentation
+# - Applied automatically when nfs_server == "10.103.4.100"
+# - Skipped for other NFS servers (test environments)

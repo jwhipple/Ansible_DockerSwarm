@@ -1,0 +1,9 @@
+---
+# Nginx Proxy Manager role defaults (non-sensitive)
+# Sensitive values and environment-specific settings are in env.yaml
+npm_version: "latest"
+npm_data: "{{ mount_point }}/nginx_proxy_manager"
+npm_network_name: "npm_network"
+npm_http_port: 80
+npm_https_port: 443
+npm_admin_port: 81

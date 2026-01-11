@@ -1,0 +1,7 @@
+---
+# handlers file for configure_firewall
+- name: reload firewalld
+  ansible.builtin.systemd:
+    name: firewalld
+    state: reloaded
+  when: ansible_facts['os_family'] == "RedHat"

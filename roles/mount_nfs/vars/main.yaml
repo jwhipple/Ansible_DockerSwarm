@@ -1,0 +1,21 @@
+---
+# NFS mount configuration variables are defined in inventory/group_vars/all.yaml
+# This ensures consistent NFS settings across all hosts:
+#
+# nfs_server: 10.103.37.10
+# nfs_share: /srv/nfs/kc1_swarm_data01
+# mount_point: /share
+# nfs_mount_options: "vers=3,proto=tcp,nolock,nconnect=8"
+#
+# Current mount options explained:
+# - vers=3: Force NFSv3 protocol (proven reliable)
+# - proto=tcp: Use TCP protocol for reliability
+# - nolock: Disable NFS file locking (improves Docker compatibility)
+# - nconnect=8: Multiple TCP connections for NetApp performance optimization
+#
+# NetApp specific optimizations:
+# - sunrpc.tcp_max_slot_table_entries=128 (applied via sysctl in tasks)
+# - nconnect=8 for improved throughput on NetApp systems
+#
+# The resulting fstab entry will be:
+# {nfs_server}:{nfs_share} {mount_point} nfs {nfs_mount_options} 0 0

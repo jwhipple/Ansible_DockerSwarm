@@ -1,0 +1,13 @@
+---
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+docker_daemon_options:
+  storage-driver: "overlay2"
+# Optional: List of users to add to the docker group for non-root access
+docker_users:
+  - "{{ deploy_user | default(ansible_user) }}"
+#   - username2

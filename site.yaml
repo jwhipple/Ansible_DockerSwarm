@@ -1,0 +1,77 @@
+---
+- name: Setup local environment
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Create group_vars/all directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/group_vars/all"
+        state: directory
+        mode: '0755'
+
+    - name: Symlink env.yaml to group_vars/all
+      ansible.builtin.file:
+        src: "../../env.yaml"
+        dest: "{{ playbook_dir }}/group_vars/all/env.yaml"
+        state: link
+
+- name: Setup Docker & NFS on Rocky Linux
+  hosts: all
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - docker_install
+    - configure_network
+    - mount_nfs
+    - configure_firewall
+
+- name: Init Docker Swarm
+  hosts: managers[0]
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - init_docker_swarm
+
+- name: Join Managers
+  hosts: managers
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - manager_join_docker_swarm
+
+- name: Join Workers
+  hosts: workers
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - worker_join_docker_swarm
+
+- name: Deploy Portainer
+  hosts: managers[0]
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - portainer_deploy
+
+- name: Bootstrap Portainer API
+  hosts: managers[0]
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - portainer_api_bootstrap
+
+- name: Deploy Nginx Proxy Manager via Portainer API
+  hosts: managers[0]
+  become: true
+  vars_files:
+    - env.yaml
+  roles:
+    - nginx_proxy_manager
+

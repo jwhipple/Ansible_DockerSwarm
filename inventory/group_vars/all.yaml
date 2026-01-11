@@ -1,0 +1,20 @@
+# Ansible connection settings
+ansible_user: ansible
+ansible_become: true
+ansible_become_method: sudo
+
+# Derived paths (from deploy_user)
+deploy_user: "{{ ansible_user }}"
+deploy_home: "/home/{{ deploy_user }}"
+npm_compose_dir: "{{ deploy_home }}/nginx-proxy-manager"
+npm_compose_path: "{{ npm_compose_dir }}/npm-stack.yaml"
+portainer_compose_dir: "{{ deploy_home }}/docker-compose/portainer"
+portainer_compose_path: "{{ portainer_compose_dir }}/docker-compose.yaml"
+
+# Static network names (not environment-specific)
+nginx_proxy_net_name: nginx_proxy
+nginx_proxy_config_net: macvlan_proxy
+shared_network_name: swarm_shared
+
+# Network interface for MTU settings (auto-detected for macvlan)
+network_interface: "{{ ansible_default_ipv4.interface }}"

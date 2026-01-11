@@ -1,0 +1,48 @@
+# ===========================================
+# Docker Swarm Environment Configuration
+# ===========================================
+# This file contains all environment-specific variables.
+# Copy this file and modify values for different deployments.
+# NOTE: This file is excluded from git via .gitignore
+
+# --- Host IPs ---
+manager1_ip: "10.0.110.40"
+manager2_ip: "10.0.110.41"
+manager3_ip: "10.0.110.42"
+worker1_ip: "10.0.110.43"
+worker2_ip: "10.0.110.44"
+
+# --- Nginx Proxy Manager Network (Macvlan) ---
+# Single IP assigned to NPM on the macvlan network
+nginx_proxy_ip: "10.0.110.45"
+nginx_proxy_subnet: "10.0.110.0/24"
+nginx_proxy_gateway: "10.0.110.1"
+
+# --- NFS Storage ---
+nfs_server: "10.10.10.5"
+nfs_share: "/mnt/tank/DockerStorage"
+mount_point: "/share"
+nfs_mount_options: "vers=3,proto=tcp,nolock,nconnect=8"
+
+# --- Nginx Proxy Manager Admin ---
+# These credentials are only used on first run before admin user exists
+npm_admin_email: "admin@example.com"
+npm_admin_password: "CHANGE_ME_SECURE_PASSWORD"
+
+# --- Database Credentials (Nginx Proxy Manager) ---
+db_name: "npm_db"
+db_user: "npm"
+db_password: "Stipend-Phonics342"
+db_root_password: "Overuse-Slicer32"
+
+# --- Portainer ---
+# Edition: "ce" for Community Edition (free), "ee" for Enterprise Edition (requires license)
+portainer_edition: "ce"
+portainer_version: "latest"
+portainer_trusted_origins: "http://portainer.whipsys.com,https://portainer.whipsys.com"
+portainer_admin_password: "CHANGE_ME_SECURE_PASSWORD"
+portainer_api_key_description: "ansible-automation"
+
+# --- Network MTU (for NFS optimization) ---
+# Set to 8000 for jumbo frames if your network supports it
+network_mtu: 8000

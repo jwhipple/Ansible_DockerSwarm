@@ -1,0 +1,9 @@
+---
+- name: Restart NPM Stack
+  community.docker.docker_stack:
+    name: nginx-proxy-manager
+    compose:
+      - "{{ npm_compose_path }}"
+    state: present
+  changed_when: true
+  become_user: "{{ deploy_user }}"

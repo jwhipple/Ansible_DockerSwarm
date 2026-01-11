@@ -1,0 +1,4 @@
+---
+# Portainer API bootstrap role variables
+# Sensitive values should be in env.yaml
+portainer_api_url: "https://{{ manager1_ip }}:9443/api"

@@ -1,0 +1,112 @@
+---
+# Configure firewall for Docker Swarm
+- name: Check if firewalld is installed and running
+  ansible.builtin.systemd:
+    name: firewalld
+  register: firewalld_status
+  failed_when: false
+  changed_when: false
+  tags:
+    - configure_firewall
+    - firewall
+
+- name: Configure Docker Swarm firewall ports
+  block:
+    - name: Open Docker Swarm management port (2377/tcp)
+      ansible.posix.firewalld:
+        port: 2377/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Docker Swarm node communication port (7946/tcp)
+      ansible.posix.firewalld:
+        port: 7946/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Docker Swarm node communication port (7946/udp)
+      ansible.posix.firewalld:
+        port: 7946/udp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Docker Swarm overlay network port (4789/udp)
+      ansible.posix.firewalld:
+        port: 4789/udp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Portainer HTTPS port (9443/tcp)
+      ansible.posix.firewalld:
+        port: 9443/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Portainer HTTP port (9000/tcp)
+      ansible.posix.firewalld:
+        port: 9000/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Portainer tunnel port (8000/tcp)
+      ansible.posix.firewalld:
+        port: 8000/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open HTTP port for Nginx Proxy Manager (80/tcp)
+      ansible.posix.firewalld:
+        port: 80/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open HTTPS port for Nginx Proxy Manager (443/tcp)
+      ansible.posix.firewalld:
+        port: 443/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+    - name: Open Nginx Proxy Manager admin port (81/tcp)
+      ansible.posix.firewalld:
+        port: 81/tcp
+        permanent: true
+        state: enabled
+        immediate: true
+      notify: reload firewalld
+
+  when:
+    - firewalld_status.status is defined
+    - firewalld_status.status.ActiveState == "active"
+  tags:
+    - configure_firewall
+    - firewall
+
+- name: Display firewall status
+  ansible.builtin.debug:
+    msg: >
+      {% if firewalld_status.status is defined and firewalld_status.status.ActiveState == "active" %}
+      Firewall is active - Docker Swarm, Portainer, and Nginx Proxy Manager ports have been opened
+      {% else %}
+      Firewall is not running - no configuration needed
+      {% endif %}
+  tags:
+    - configure_firewall
+    - firewall

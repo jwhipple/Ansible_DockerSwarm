@@ -1,0 +1,18 @@
+---
+# vars file for configure_firewall
+# Docker Swarm and Portainer required ports
+docker_swarm_ports:
+  - port: "2377/tcp"
+    description: "Docker Swarm management port"
+  - port: "7946/tcp"
+    description: "Docker Swarm node communication (TCP)"
+  - port: "7946/udp"
+    description: "Docker Swarm node communication (UDP)"
+  - port: "4789/udp"
+    description: "Docker Swarm overlay network traffic"
+  - port: "9443/tcp"
+    description: "Portainer HTTPS interface"
+  - port: "9000/tcp"
+    description: "Portainer HTTP interface"
+  - port: "8000/tcp"
+    description: "Portainer tunnel port"

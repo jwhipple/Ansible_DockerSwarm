@@ -1,0 +1,29 @@
+---
+- name: Check if Swarm is already initialized
+  ansible.builtin.command:
+    cmd: docker info
+  register: swarm_check
+  changed_when: false
+
+- name: Retrieve worker join token from manager
+  ansible.builtin.command:
+    cmd: docker swarm join-token -q worker
+  delegate_to: "{{ groups['managers'][0] }}"
+  register: worker_token_result
+  changed_when: false
+  when: "'Swarm: inactive' in swarm_check.stdout"
+
+- name: Join worker to Swarm
+  ansible.builtin.command:
+    argv:
+      - docker
+      - swarm
+      - join
+      - --token
+      - "{{ worker_token_result.stdout }}"
+      - "{{ hostvars[groups['managers'][0]].ansible_host }}:2377"
+  when:
+    - worker_token_result is defined
+    - worker_token_result.stdout is defined
+    - "'Swarm: inactive' in swarm_check.stdout"
+  changed_when: true

@@ -1,0 +1,190 @@
+---
+# Bootstrap Portainer API access
+# This role waits for Portainer to be ready, initializes the admin user if needed,
+# authenticates, and creates an API key for subsequent stack deployments.
+# If authentication fails (e.g., password mismatch), the role continues gracefully.
+
+- name: Wait for Portainer API to be available
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/status"
+    method: GET
+    validate_certs: no
+    status_code: 200
+  register: portainer_status
+  until: portainer_status.status == 200
+  retries: 30
+  delay: 10
+
+- name: Check if Portainer admin user exists
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/users/admin/check"
+    method: GET
+    validate_certs: no
+    status_code: [200, 204, 404]
+  register: admin_check
+
+- name: Initialize Portainer admin user
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/users/admin/init"
+    method: POST
+    body_format: json
+    body:
+      Username: "admin"
+      Password: "{{ portainer_admin_password }}"
+    validate_certs: no
+    status_code: [200, 201, 409]
+  register: admin_init
+  when: admin_check.status == 404
+
+- name: Bootstrap Portainer API authentication
+  block:
+    - name: Authenticate to Portainer API
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/auth"
+        method: POST
+        body_format: json
+        body:
+          username: "admin"
+          password: "{{ portainer_admin_password }}"
+        validate_certs: no
+        status_code: 200
+      register: portainer_auth
+      until: portainer_auth.status == 200
+      retries: 10
+      delay: 5
+
+    - name: Get existing API keys
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/users/1/tokens"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+        validate_certs: no
+        status_code: 200
+      register: existing_tokens
+
+    - name: Check if ansible API key already exists
+      ansible.builtin.set_fact:
+        ansible_token_exists: "{{ existing_tokens.json | selectattr('description', 'equalto', portainer_api_key_description) | list | length > 0 }}"
+
+    - name: Create Portainer API key for Ansible
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/users/1/tokens"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+        body_format: json
+        body:
+          description: "{{ portainer_api_key_description }}"
+          password: "{{ portainer_admin_password }}"
+        validate_certs: no
+        status_code: [200, 201]
+      register: api_key_response
+      when: not ansible_token_exists
+
+    - name: Store API key for subsequent tasks
+      ansible.builtin.set_fact:
+        portainer_api_key: "{{ api_key_response.json.rawAPIKey }}"
+        cacheable: yes
+      when: not ansible_token_exists
+
+    - name: Store JWT for current session
+      ansible.builtin.set_fact:
+        portainer_jwt: "{{ portainer_auth.json.jwt }}"
+        cacheable: yes
+
+    - name: Get Portainer endpoints
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/endpoints"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+        validate_certs: no
+        status_code: 200
+      register: portainer_endpoints
+
+    - name: Create Docker Swarm endpoint if none exists
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/endpoints"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+          Content-Type: "multipart/form-data"
+        body_format: form-multipart
+        body:
+          Name:
+            content: "{{ portainer_endpoint_name | default('local') }}"
+          EndpointCreationType:
+            content: "1"
+        validate_certs: no
+        status_code: [200, 201]
+      register: endpoint_create_response
+      when: portainer_endpoints.json | length == 0
+
+    - name: Refresh endpoints list after creation
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/endpoints"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+        validate_certs: no
+        status_code: 200
+      register: portainer_endpoints_refreshed
+      when: endpoint_create_response is defined and endpoint_create_response is changed
+
+    - name: Update endpoints variable after refresh
+      ansible.builtin.set_fact:
+        portainer_endpoints: "{{ portainer_endpoints_refreshed }}"
+      when: portainer_endpoints_refreshed is defined and portainer_endpoints_refreshed is not skipped
+
+    - name: Store primary endpoint ID
+      ansible.builtin.set_fact:
+        portainer_endpoint_id: "{{ portainer_endpoints.json[0].Id }}"
+        cacheable: yes
+      when: portainer_endpoints.json is defined and portainer_endpoints.json | length > 0
+
+    - name: Get Docker Swarm ID from endpoint
+      ansible.builtin.uri:
+        url: "https://{{ manager1_ip }}:9443/api/endpoints/{{ portainer_endpoint_id }}/docker/swarm"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ portainer_auth.json.jwt }}"
+        validate_certs: no
+        status_code: 200
+      register: swarm_info
+      when: portainer_endpoint_id is defined
+
+    - name: Store Swarm ID
+      ansible.builtin.set_fact:
+        portainer_swarm_id: "{{ swarm_info.json.ID }}"
+        cacheable: yes
+      when: swarm_info.json.ID is defined
+
+    - name: Mark bootstrap as successful
+      ansible.builtin.set_fact:
+        portainer_bootstrap_success: true
+        cacheable: yes
+
+    - name: Display Portainer API bootstrap status
+      ansible.builtin.debug:
+        msg: >-
+          Portainer API bootstrapped successfully.
+          Endpoint ID: {{ portainer_endpoint_id | default('N/A') }}
+          Swarm ID: {{ portainer_swarm_id | default('N/A') }}
+          Endpoint created: {{ (endpoint_create_response is defined) and (endpoint_create_response is changed) }}
+          API Key created: {{ not ansible_token_exists }}
+
+  rescue:
+    - name: Mark bootstrap as failed
+      ansible.builtin.set_fact:
+        portainer_bootstrap_success: false
+        cacheable: yes
+
+    - name: Display authentication failure warning
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: Portainer API authentication failed. This usually means the admin
+          password in env.yaml does not match the existing Portainer installation.
+          Portainer is running but API-based stack deployments will be skipped.
+          To fix: either update env.yaml with the correct password, or reset Portainer
+          data and re-run the playbook.

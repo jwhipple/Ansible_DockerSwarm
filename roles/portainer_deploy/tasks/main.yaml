@@ -1,0 +1,36 @@
+---
+- name: Ensure Docker service is running
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Setup Portainer directory
+  ansible.builtin.file:
+    path: "{{ portainer_compose_dir }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+
+- name: Copy compose from template to host
+  ansible.builtin.template:
+    src: "templates/docker_compose.yaml.j2"
+    dest: "{{ portainer_compose_path }}"
+    mode: '0755'
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+  notify:
+    - Start Portainer
+
+- name: Create Portainer storage on NFS if it doesn't exist
+  ansible.builtin.file:
+    path: "{{ portainer_data }}"
+    state: directory
+    mode: '0755'
+
+- name: Deploy Portainer stack
+  ansible.builtin.command:
+    cmd: docker stack deploy -c "{{ portainer_compose_path }}" portainer
+  register: swarm_check
+  changed_when: false

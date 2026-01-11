@@ -1,0 +1,27 @@
+---
+- name: Check if Swarm is already initialized
+  ansible.builtin.command:
+    cmd: docker info
+  register: swarm_check
+  changed_when: false
+
+- name: Retrieve manager join token from primary manager
+  ansible.builtin.command:
+    cmd: docker swarm join-token -q manager
+  delegate_to: "{{ groups['managers'][0] }}"
+  register: manager_token_result
+  changed_when: false
+  when:
+    - "'Swarm: inactive' in swarm_check.stdout"
+    - inventory_hostname != groups['managers'][0]
+
+- name: Join manager to Swarm
+  ansible.builtin.command:
+    cmd: docker swarm join --token {{ manager_token_result.stdout }} {{ hostvars[groups['managers'][0]].ansible_host }}:2377
+  when:
+    - manager_token_result is defined
+    - manager_token_result.stdout is defined
+    - "'Swarm: inactive' in swarm_check.stdout"
+    - inventory_hostname != groups['managers'][0]
+  register: swarm_join
+  changed_when: "'This node joined a swarm as a manager' in swarm_join.stdout"

@@ -1,0 +1,41 @@
+version: '3.8'
+
+services:
+  nginx_proxy_manager:
+    image: jc21/nginx-proxy-manager:{{ npm_version }}
+    environment:
+      PUID: 0
+      PGID: 0
+      DISABLE_IPV6: 'true'
+      INITIAL_ADMIN_EMAIL: "{{ npm_admin_email }}"
+      INITIAL_ADMIN_PASSWORD: "{{ npm_admin_password }}"
+    volumes:
+      - {{ npm_data }}/data:/data
+      - {{ npm_data }}/letsencrypt:/etc/letsencrypt
+    ports:
+      - "{{ npm_http_port }}:80"
+      - "{{ npm_https_port }}:443"
+      - "{{ npm_admin_port }}:81"
+    networks:
+      npm_network:
+      {{ shared_network_name }}:
+      {{ nginx_proxy_net_name }}:
+        ipv4_address: {{ nginx_proxy_ip }}
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+networks:
+  npm_network:
+    driver: overlay
+    attachable: true
+  {{ shared_network_name }}:
+    external: true
+  {{ nginx_proxy_net_name }}:
+    external: true

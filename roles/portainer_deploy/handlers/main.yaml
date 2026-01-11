@@ -1,0 +1,5 @@
+---
+- name: Start Portainer
+  ansible.builtin.command:
+    cmd: docker stack deploy -c "{{ portainer_compose_path }}" portainer
+  changed_when: true

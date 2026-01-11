@@ -1,0 +1,177 @@
+---
+# Create swarm-scoped macvlan network (requires swarm to be active)
+- name: Ensure swarm-scoped macvlan network exists ({{ nginx_proxy_net_name }})
+  ansible.builtin.command:
+    cmd: >-
+      docker network create -d macvlan --scope swarm
+      --config-from {{ nginx_proxy_config_net }}
+      {{ nginx_proxy_net_name }}
+  register: macvlan_net_create
+  changed_when: macvlan_net_create.rc == 0 and 'already exists' not in macvlan_net_create.stderr|default('')
+  failed_when: macvlan_net_create.rc != 0 and 'already exists' not in macvlan_net_create.stderr|default('')
+  when: nginx_proxy_ip is defined
+
+- name: Show nginx proxy macvlan details
+  ansible.builtin.command:
+    cmd: docker network inspect {{ nginx_proxy_net_name }}
+  register: nginx_proxy_net_inspect
+  changed_when: false
+  when: nginx_proxy_ip is defined
+
+- name: Ensure Docker service is running
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Install required Python packages
+  ansible.builtin.package:
+    name:
+      - python3-pip
+      - python3-packaging
+      - python3-requests
+    state: present
+
+- name: Install Python jsondiff module via pip
+  ansible.builtin.pip:
+    name: jsondiff
+    executable: pip3
+
+- name: Setup Nginx Proxy Manager directory
+  ansible.builtin.file:
+    path: "{{ npm_compose_dir }}"
+    state: directory
+    mode: '0755'
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+
+- name: Copy stack compose from template to host
+  ansible.builtin.template:
+    src: "templates/docker_stack.yaml.j2"
+    dest: "{{ npm_compose_path }}"
+    mode: '0644'
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+
+- name: Create Nginx Proxy Manager storage directories on NFS if they don't exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ npm_data }}"
+    - "{{ npm_data }}/data"
+    - "{{ npm_data }}/letsencrypt"
+    - "{{ npm_data }}/mysql"
+
+# Detect if ports 80/443 are already in use (e.g., host nginx)
+- name: Check for listeners on ports 80/443
+  ansible.builtin.shell: |
+    set -o pipefail
+    ss -ltn | grep -E ':(80|443) '
+  args:
+    executable: /bin/bash
+  register: npm_port_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ groups['managers'][0] }}"
+
+- name: Check if nginx-proxy-manager stack already exists
+  ansible.builtin.command:
+    cmd: bash -lc "docker stack ls | awk '$1==\"nginx-proxy-manager\"{print; exit 0} END{exit 1}'"
+  register: npm_stack_check
+  changed_when: false
+  failed_when: false
+  run_once: true
+  delegate_to: "{{ groups['managers'][0] }}"
+
+- name: Decide whether to skip NPM deploy
+  ansible.builtin.set_fact:
+    npm_skip_deploy: "{{ (npm_port_check.rc|default(1)) == 0 or (npm_stack_check.rc|default(1)) == 0 }}"
+
+- name: Skip NPM deploy because ports are in use or stack exists
+  ansible.builtin.debug:
+    msg: >-
+      Skipping Nginx Proxy Manager deploy: ports in use or stack exists
+      (ports_rc={{ npm_port_check.rc|default('n/a') }}, stack_exists_rc={{ npm_stack_check.rc|default('n/a') }}).
+  when: npm_skip_deploy | bool
+
+- name: Read stack file content
+  ansible.builtin.slurp:
+    src: "{{ npm_compose_path }}"
+  register: npm_stack_content
+  when: not (npm_skip_deploy | bool)
+
+- name: Check if nginx-proxy-manager stack exists in Portainer
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/stacks"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ portainer_jwt }}"
+    validate_certs: no
+    status_code: 200
+  register: portainer_stacks
+  when:
+    - not (npm_skip_deploy | bool)
+    - portainer_jwt is defined
+    - portainer_endpoint_id is defined
+
+- name: Find existing NPM stack ID
+  ansible.builtin.set_fact:
+    npm_stack_id: "{{ (portainer_stacks.json | selectattr('Name', 'equalto', 'nginx-proxy-manager') | list | first).Id | default(omit) }}"
+  when:
+    - not (npm_skip_deploy | bool)
+    - portainer_stacks is defined
+    - portainer_stacks.json is defined
+    - portainer_stacks.json | selectattr('Name', 'equalto', 'nginx-proxy-manager') | list | length > 0
+
+- name: Create Nginx Proxy Manager stack via Portainer API
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/stacks/create/swarm/string?endpointId={{ portainer_endpoint_id }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ portainer_jwt }}"
+    body_format: json
+    body:
+      name: "nginx-proxy-manager"
+      stackFileContent: "{{ npm_stack_content.content | b64decode }}"
+      swarmID: "{{ portainer_swarm_id }}"
+    validate_certs: no
+    status_code: [200, 201]
+  register: npm_create_result
+  when:
+    - not (npm_skip_deploy | bool)
+    - portainer_jwt is defined
+    - portainer_endpoint_id is defined
+    - portainer_swarm_id is defined
+    - npm_stack_id is not defined
+
+- name: Update Nginx Proxy Manager stack via Portainer API
+  ansible.builtin.uri:
+    url: "https://{{ manager1_ip }}:9443/api/stacks/{{ npm_stack_id }}?endpointId={{ portainer_endpoint_id }}"
+    method: PUT
+    headers:
+      Authorization: "Bearer {{ portainer_jwt }}"
+    body_format: json
+    body:
+      stackFileContent: "{{ npm_stack_content.content | b64decode }}"
+      prune: true
+    validate_certs: no
+    status_code: 200
+  register: npm_update_result
+  when:
+    - not (npm_skip_deploy | bool)
+    - portainer_jwt is defined
+    - portainer_endpoint_id is defined
+    - npm_stack_id is defined
+
+- name: Fallback to direct docker deploy if Portainer API not available
+  ansible.builtin.command:
+    cmd: docker stack deploy -c "{{ npm_compose_path }}" nginx-proxy-manager
+  register: npm_deploy_result
+  changed_when: '"Creating service" in npm_deploy_result.stdout or "Updating service" in npm_deploy_result.stdout'
+  failed_when: false
+  when:
+    - not (npm_skip_deploy | bool)
+    - portainer_jwt is not defined or portainer_endpoint_id is not defined or portainer_swarm_id is not defined
